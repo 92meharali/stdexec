@@ -1,0 +1,65 @@
+name: "Reproduce stdexec #2402 with nvcc and MSVC"
+
+on:
+  push:
+    branches: [repro/windows-nvcc-2402]
+    paths: [.github/workflows/repro-nvcc-msvc-2402.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download CUDA 13.5 toolkit components
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cuda = Join-Path $env:RUNNER_TEMP 'cuda-13.5'
+          $base = 'https://developer.download.nvidia.com/compute/cuda/redist'
+          $manifest = Invoke-RestMethod "$base/redistrib_13.5.0.json"
+          New-Item -ItemType Directory -Path $cuda | Out-Null
+          foreach ($name in 'cuda_nvcc', 'cuda_crt', 'cuda_cudart', 'libnvvm', 'cccl') {
+            $component = $manifest.$name.'windows-x86_64'
+            if (-not $component.relative_path) { throw "Missing Windows archive for $name" }
+            $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
+            curl.exe --fail --silent --show-error --location --retry 3 --output "$archive" "$base/$($component.relative_path)"
+            if ($LASTEXITCODE -ne 0) { throw "Download failed for $name" }
+            if ((Get-FileHash "$archive" -Algorithm SHA256).Hash -ne $component.sha256) {
+              throw "SHA-256 mismatch for $name"
+            }
+            tar.exe -xf "$archive" --strip-components 1 -C "$cuda"
+            if ($LASTEXITCODE -ne 0) { throw "Extraction failed for $name" }
+          }
+          "CUDA_PATH=$cuda" >> $env:GITHUB_ENV
+          "$cuda\bin" >> $env:GITHUB_PATH
+
+      - name: Write the issue's reproducer
+        shell: pwsh
+        run: |
+          @'
+          #include <stdexec/execution.hpp>
+
+          int main()
+          {
+              auto s = stdexec::just(41) | stdexec::then([](int i) { return i + 1; });
+              auto [v] = stdexec::sync_wait(std::move(s)).value();
+              return v == 42 ? 0 : 1;
+          }
+          '@ | Set-Content -Encoding ascii nvcc_msvc.cu
+
+      - name: Compile and run the host-only reproducer
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          where cl || exit /b 1
+          nvcc --version || exit /b 1
+          cl /nologo /Bv /std:c++20 /Zc:__cplusplus /Zc:preprocessor /EHsc /Iinclude /TP /c nvcc_msvc.cu /Fohost_check.obj || exit /b 1
+          nvcc -v -std=c++20 -Xcompiler=-Zc:__cplusplus -Xcompiler=-Zc:preprocessor -Xcompiler=/EHsc --extended-lambda --expt-relaxed-constexpr -arch=sm_89 -I include nvcc_msvc.cu -o nvcc_msvc.exe || exit /b 1
+          nvcc_msvc.exe || exit /b 1
