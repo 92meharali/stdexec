@@ -3,7 +3,9 @@ name: "Reproduce stdexec #2402 with nvcc and MSVC"
 on:
   push:
     branches: [repro/windows-nvcc-2402]
-    paths: [.github/workflows/repro-nvcc-msvc-2402.yml]
+    paths:
+      - .github/workflows/repro-nvcc-msvc-2402.yml
+      - include/**
 
 permissions:
   contents: read
@@ -79,5 +81,12 @@ jobs:
           where cl || exit /b 1
           nvcc --version || exit /b 1
           cl /nologo /Bv /std:c++20 /Zc:__cplusplus /Zc:preprocessor /EHsc /Iinclude /TP /c nvcc_msvc.cu /Fohost_check.obj || exit /b 1
-          nvcc -std=c++20 -Xcompiler=-Zc:__cplusplus -Xcompiler=-Zc:preprocessor -Xcompiler=/EHsc --extended-lambda --expt-relaxed-constexpr -arch=sm_89 -I include nvcc_msvc.cu -o nvcc_msvc.exe || exit /b 1
+          nvcc --keep -std=c++20 -Xcompiler=-Zc:__cplusplus -Xcompiler=-Zc:preprocessor -Xcompiler=/EHsc --extended-lambda --expt-relaxed-constexpr -arch=sm_89 -I include nvcc_msvc.cu -o nvcc_msvc.exe || exit /b 1
           nvcc_msvc.exe || exit /b 1
+
+      - name: Inspect nvcc's generated host declarations after failure
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem -Filter '*.cudafe1.cpp' | Select-String -Pattern '__get_function_name\(|\bbool.*enable_sender\s*[;=]|get_completion_domain\s*[;=]' -Context 0,2 |
+            Select-Object -First 15 | ForEach-Object { $_.ToString() }
