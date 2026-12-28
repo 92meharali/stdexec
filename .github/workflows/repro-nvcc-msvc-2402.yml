@@ -1,28 +1,28 @@
-name: "Reproduce stdexec #2402 with nvcc and MSVC"
-
+name: Test the upstream nvcc MSVC CI job
 on:
   push:
     branches: [repro/windows-nvcc-2402]
     paths:
       - .github/workflows/repro-nvcc-msvc-2402.yml
-      - include/**
-
-permissions:
-  contents: read
-
+      - .github/workflows/ci.cpu.yml
+      - test/nvexec/windows_nvcc_smoke.cu
 jobs:
-  reproduce:
+  build-nvcc-windows:
+    name: CPU (Windows) (nvcc 13.5, MSVC)
+    # The smoke test compiles device code and runs a host pipeline without a GPU.
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Checkout stdexec
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
 
-      - name: Download CUDA 13.5 toolkit components
+      - name: Set up CUDA 13.5
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
           $cuda = Join-Path $env:RUNNER_TEMP 'cuda-13.5'
           $base = 'https://developer.download.nvidia.com/compute/cuda/redist'
           $manifest = Invoke-RestMethod "$base/redistrib_13.5.0.json"
@@ -31,7 +31,7 @@ jobs:
             $component = $manifest.$name.'windows-x86_64'
             if (-not $component.relative_path) { throw "Missing Windows archive for $name" }
             $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
-            curl.exe --fail --silent --show-error --location --retry 3 --output "$archive" "$base/$($component.relative_path)"
+            curl.exe -fsSL --retry 3 --retry-all-errors -o "$archive" "$base/$($component.relative_path)"
             if ($LASTEXITCODE -ne 0) { throw "Download failed for $name" }
             if ((Get-FileHash "$archive" -Algorithm SHA256).Hash -ne $component.sha256) {
               throw "SHA-256 mismatch for $name"
@@ -42,51 +42,10 @@ jobs:
           "CUDA_PATH=$cuda" >> $env:GITHUB_ENV
           "$cuda\bin" >> $env:GITHUB_PATH
 
-      - name: Write the issue's reproducer
-        shell: pwsh
-        run: |
-          @'
-          #include <stdexec/execution.hpp>
-
-          int main()
-          {
-              auto s = stdexec::just(41) | stdexec::then([](int i) { return i + 1; });
-              auto [v] = stdexec::sync_wait(std::move(s)).value();
-              return v == 42 ? 0 : 1;
-          }
-          '@ | Set-Content -Encoding ascii nvcc_msvc.cu
-          @'
-          #include <stdexec/execution.hpp>
-
-          __global__ void completion_query_addresses(void const** addresses)
-          {
-              addresses[0] = &stdexec::get_completion_scheduler<stdexec::set_value_t>;
-              addresses[1] = &stdexec::get_completion_domain<stdexec::set_value_t>;
-          }
-          '@ | Set-Content -Encoding ascii device_completion_queries.cu
-
-      - name: Compile the completion queries to PTX
+      - name: Build and run the nvcc/MSVC smoke test
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           nvcc --version || exit /b 1
-          nvcc -std=c++20 -Xcompiler=-Zc:__cplusplus -Xcompiler=-Zc:preprocessor -Xcompiler=/EHsc --extended-lambda --expt-relaxed-constexpr -arch=sm_89 -I include --ptx device_completion_queries.cu -o device_completion_queries.ptx || exit /b 1
-          findstr /c:".entry" device_completion_queries.ptx || exit /b 1
-
-      - name: Compile and run the host-only reproducer
-        if: always()
-        shell: cmd
-        run: |
-          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          where cl || exit /b 1
-          nvcc --version || exit /b 1
-          cl /nologo /Bv /std:c++20 /Zc:__cplusplus /Zc:preprocessor /EHsc /Iinclude /TP /c nvcc_msvc.cu /Fohost_check.obj || exit /b 1
-          nvcc --keep -std=c++20 -Xcompiler=-Zc:__cplusplus -Xcompiler=-Zc:preprocessor -Xcompiler=/EHsc --extended-lambda --expt-relaxed-constexpr -arch=sm_89 -I include nvcc_msvc.cu -o nvcc_msvc.exe || exit /b 1
-          nvcc_msvc.exe || exit /b 1
-
-      - name: Inspect nvcc's generated host declarations after failure
-        if: failure()
-        shell: pwsh
-        run: |
-          Get-ChildItem -Filter '*.cudafe1.cpp' | Select-String -Pattern '__get_function_name\(|\bbool.*enable_sender\s*[;=]|get_completion_domain\s*[;=]' -Context 0,2 |
-            Select-Object -First 15 | ForEach-Object { $_.ToString() }
+          nvcc -std=c++20 -Xcompiler=-Zc:__cplusplus,-Zc:preprocessor,/EHsc --extended-lambda --expt-relaxed-constexpr -arch=sm_89 -Iinclude test/nvexec/windows_nvcc_smoke.cu -o windows_nvcc_smoke.exe || exit /b 1
+          windows_nvcc_smoke.exe || exit /b 1
