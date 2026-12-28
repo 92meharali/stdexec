@@ -11,7 +11,7 @@ jobs:
     name: CPU (Windows) (nvcc 13.5, MSVC)
     # The smoke test compiles device code and runs a host pipeline without a GPU.
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -49,3 +49,15 @@ jobs:
           nvcc --version || exit /b 1
           nvcc -std=c++20 -Xcompiler=-Zc:__cplusplus,-Zc:preprocessor,/EHsc --extended-lambda --expt-relaxed-constexpr -arch=sm_89 -Iinclude test/nvexec/windows_nvcc_smoke.cu -o windows_nvcc_smoke.exe || exit /b 1
           windows_nvcc_smoke.exe || exit /b 1
+
+      - name: Configure the CUDA test suite
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake -S . -B build-cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DCMAKE_CUDA_COMPILER=nvcc -DCMAKE_CUDA_ARCHITECTURES=89 "-DCMAKE_CUDA_FLAGS=-Xcompiler=-Zc:__cplusplus,-Zc:preprocessor,/EHsc" "-DCMAKE_CXX_FLAGS=/EHsc" "-DCUDAToolkit_ROOT=%CUDA_PATH%" -DSTDEXEC_ENABLE_CUDA=ON -DSTDEXEC_BUILD_TESTS=ON -DSTDEXEC_BUILD_EXAMPLES=OFF || exit /b 1
+
+      - name: Build both nvexec test executables
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake --build build-cuda --target test.nvexec test.nvexec.stream_pool --parallel 3 || exit /b 1
