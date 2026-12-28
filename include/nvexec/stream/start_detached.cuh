@@ -132,7 +132,7 @@ namespace nv::execution::_strm
       {}
 
       explicit opstate(CvSender&& sndr, Env env)
-        : opstate(connect, static_cast<CvSender&&>(sndr), static_cast<Env&&>(env))
+        : opstate(STDEXEC::connect, static_cast<CvSender&&>(sndr), static_cast<Env&&>(env))
       {
         // If the operation completes synchronously, then the following line will cause
         // the destruction of *this, which is not a problem because we used a delegating
