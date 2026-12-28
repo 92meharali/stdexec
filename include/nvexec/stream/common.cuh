@@ -1206,8 +1206,8 @@ namespace nv::execution
               ReceiverProvider receiver_provider,
               context          ctx)
         : base_t(static_cast<OuterReceiver&&>(out_receiver), ctx)
-        , inner_op_{connect(static_cast<CvSender&&>(sender),
-                            receiver_provider(static_cast<base_t&>(*this)))}
+        , inner_op_{STDEXEC::connect(static_cast<CvSender&&>(sender),
+                                     receiver_provider(static_cast<base_t&>(*this)))}
       {}
 
       template <class ReceiverProvider>
@@ -1227,11 +1227,12 @@ namespace nv::execution
         , env_(host_allocate<env_t>(this->stream_provider_.status_,
                                     ctx.pinned_resource_,
                                     this->make_env()))
-        , inner_op_{connect(static_cast<CvSender&&>(sender),
-                            stream_enqueue_receiver_t{env_.get(),
-                                                      storage_.get(),
-                                                      task_,
-                                                      this->get_stream_context().hub_->producer()})}
+        , inner_op_{STDEXEC::connect(
+            static_cast<CvSender&&>(sender),
+            stream_enqueue_receiver_t{env_.get(),
+                                      storage_.get(),
+                                      task_,
+                                      this->get_stream_context().hub_->producer()})}
       {
         if (this->stream_provider_.status_ == cudaSuccess)
         {

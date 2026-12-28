@@ -179,7 +179,7 @@ namespace nv::execution::_strm
         // devices with concurrent managed access.
         , data_(host_allocate<variant_t>(stream_provider_.status_, ctx.pinned_resource_))
         , attrs_(STDEXEC::get_env(sndr), make_env())
-        , opstate2_(connect(static_cast<Sender&&>(sndr), inner_receiver_t{*this}))
+        , opstate2_(STDEXEC::connect(static_cast<Sender&&>(sndr), inner_receiver_t{*this}))
       {
         _initialize_stopped();
         if (stream_provider_.status_ == cudaSuccess)
@@ -202,9 +202,9 @@ namespace nv::execution::_strm
                   .release())
         , env_(host_allocate(this->stream_provider_.status_, ctx_.pinned_resource_, make_env()))
         , attrs_(STDEXEC::get_env(sndr), make_env())
-        , opstate2_(
-            connect(static_cast<Sender&&>(sndr),
-                    enqueue_receiver_t{env_.get(), data_.get(), task_, ctx.hub_->producer()}))
+        , opstate2_(STDEXEC::connect(
+            static_cast<Sender&&>(sndr),
+            enqueue_receiver_t{env_.get(), data_.get(), task_, ctx.hub_->producer()}))
       {
         _initialize_stopped();
       }
