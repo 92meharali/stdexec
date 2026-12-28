@@ -206,8 +206,19 @@ namespace nv::execution
     // template parameter, so callers must give the other template arguments explicitly
     // too.
     template <class Ty>
-    using _kernel_param_t =
-      STDEXEC::__if_c<std::is_rvalue_reference_v<Ty>, std::remove_reference_t<Ty>&, Ty>;
+    struct _kernel_param
+    {
+      using type = Ty;
+    };
+
+    template <class Ty>
+    struct _kernel_param<Ty&&>
+    {
+      using type = Ty&;
+    };
+
+    template <class Ty>
+    using _kernel_param_t = typename _kernel_param<Ty>::type;
 
     inline auto get_stream_priority(stream_priority priority) -> std::pair<int, cudaError_t>
     {
