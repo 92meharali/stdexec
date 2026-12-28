@@ -391,7 +391,8 @@ target_compile_options(
     $<$<AND:$<STREQUAL:${stdexec_compiler_frontend},GNU>,$<NOT:${_is_nvcc}>>:-Wall;${stdexec_unused_parameter_flag}>
     $<$<AND:$<STREQUAL:${stdexec_compiler_frontend},GNU>,${_is_nvcc}>:-Xcompiler=-Wall$<COMMA>${stdexec_unused_parameter_flag}>
     $<$<STREQUAL:${stdexec_compiler_frontend},AppleClang>:-Wall>
-    $<$<STREQUAL:${stdexec_compiler_frontend},MSVC>:/W4>)
+    $<$<AND:$<STREQUAL:${stdexec_compiler_frontend},MSVC>,$<NOT:${_is_nvcc}>>:/W4>
+    $<$<AND:$<STREQUAL:${stdexec_compiler_frontend},MSVC>,${_is_nvcc}>:-Xcompiler=/W4>)
 
 # Increase the error limit with NVC++
 target_compile_options(stdexec_executable_flags
@@ -403,12 +404,13 @@ target_compile_options(
   INTERFACE $<$<AND:$<CXX_COMPILER_ID:GNU>,$<NOT:${_is_nvcc}>>:-Wno-non-template-friend>
             $<$<AND:$<CXX_COMPILER_ID:GNU>,${_is_nvcc}>:-Xcompiler=-Wno-non-template-friend>
             $<$<CXX_COMPILER_ID:NVHPC>:--diag_suppress177,550,111,497,554>
-            $<$<CXX_COMPILER_ID:MSVC>:/wd4100
+            $<$<AND:$<CXX_COMPILER_ID:MSVC>,$<NOT:${_is_nvcc}>>:/wd4100
             /wd4101
             /wd4127
             /wd4324
             /wd4456
-            /wd4459>)
+            /wd4459>
+            $<$<AND:$<CXX_COMPILER_ID:MSVC>,${_is_nvcc}>:-Xcompiler=/wd4100,/wd4101,/wd4127,/wd4324,/wd4456,/wd4459>)
 
 # Template backtrace limit
 target_compile_options(

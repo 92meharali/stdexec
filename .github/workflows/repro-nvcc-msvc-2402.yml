@@ -6,6 +6,7 @@ on:
       - .github/workflows/repro-nvcc-msvc-2402.yml
       - .github/workflows/ci.cpu.yml
       - test/nvexec/windows_nvcc_smoke.cu
+      - CMakeLists.txt
 jobs:
   build-nvcc-windows:
     name: CPU (Windows) (nvcc 13.5, MSVC)
